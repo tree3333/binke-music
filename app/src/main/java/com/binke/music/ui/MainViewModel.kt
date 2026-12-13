@@ -12,6 +12,8 @@ import com.binke.music.data.model.PlayMode
 import com.binke.music.data.model.Playlist
 import com.binke.music.data.model.Song
 import com.binke.music.data.repository.MusicRepository
+import com.binke.music.download.DownloadEntry
+import com.binke.music.download.DownloadManager
 import com.binke.music.player.MusicPlayer
 import com.binke.music.player.SongCache
 import com.binke.music.ui.theme.CoverColorPredictor
@@ -57,6 +59,8 @@ class MainViewModel(
      * 失败用默认 fallback，不抛异常。
      */
     private fun triggerCoverPrediction(picUrl: String) {
+        // 【1.0.39】本地 file:// 封面不能走 OkHttp，跳过预测（保留当前配色）
+        if (!picUrl.startsWith("http", ignoreCase = true)) return
         if (picUrl.isBlank()) return
         coverPredictionJob?.cancel()
         coverPredictionJob = viewModelScope.launch {
@@ -154,6 +158,12 @@ class MainViewModel(
         val song = _currentSong.value ?: return
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch(Dispatchers.IO) {
+            // 【1.0.39】已下载的歌曲优先读本地 .lrc，不再走网络
+            val local = downloadManager.readLyrics(song.id)
+            if (local != null) {
+                if (isActive) _lyrics.value = local
+                return@launch
+            }
             // 【1.0.33 修复】不再走 cache[].lyrics 直接读取——空 list 会误判为"已缓存"且绕过
             // SongCache.loadLyrics 的 cacheHit 逻辑（导致 4 源全失败时 100 首歌全缓存空 list 永远不重试）。
             // 改用 loadLyrics 自己处理 cacheHit：lyricsTried=true + (有歌词 OR 距上次 > 5 分钟) 才命中，
@@ -188,6 +198,37 @@ class MainViewModel(
 
     private val _customPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
     val customPlaylists: StateFlow<List<Playlist>> = _customPlaylists.asStateFlow()
+
+    /** 下载管理器（离线音频/歌词/封面） */
+    private val downloadManager = DownloadManager.getInstance(application, apiService)
+    val downloads: StateFlow<List<DownloadEntry>> = downloadManager.downloads
+
+    /** 「我的下载」页面是否打开 */
+    private val _showDownloads = MutableStateFlow(false)
+    val showDownloads: StateFlow<Boolean> = _showDownloads.asStateFlow()
+
+    /** 取某首歌的下载状态（供 UI 渲染下载按钮） */
+    fun downloadEntryOf(songId: String): DownloadEntry? = downloadManager.entryOf(songId)
+
+    fun startDownload(song: Song) {
+        downloadManager.enqueue(song)
+    }
+
+    fun cancelDownload(songId: String) {
+        downloadManager.cancel(songId)
+    }
+
+    fun deleteDownload(songId: String) {
+        downloadManager.delete(songId)
+    }
+
+    fun openDownloads() {
+        _showDownloads.value = true
+    }
+
+    fun closeDownloads() {
+        _showDownloads.value = false
+    }
 
     private val _showPlaylistDrawer = MutableStateFlow(false)
     val showPlaylistDrawer: StateFlow<Boolean> = _showPlaylistDrawer.asStateFlow()
@@ -257,7 +298,10 @@ class MainViewModel(
         // 注册 URL 提供器：从缓存读取 URL（由 playSong 预取时写入）。
         // 【1.0.36】走 getValidPlayUrl —— TTL 过期返回 null，ExoPlayer 继续用原 MediaItem URL，
         // 拉流失败 → onPlayerError 触发 → ViewModel 自动重试 1 次兜底。
+        // 【1.0.39】已下载的歌曲直接返回本地 file:// URI。
         musicPlayer.urlProvider = lambda@{ mediaId ->
+            val local = downloadManager.localAudioUri(mediaId)
+            if (local != null) return@lambda local
             val song = _playlist.value.find { it.id == mediaId }
             song?.let { songCache.getValidPlayUrl(it) }
         }
@@ -306,6 +350,7 @@ class MainViewModel(
 
     fun navigateTo(page: Page) {
         _currentPage.value = page
+        _showDownloads.value = false
     }
 
     fun setTab(tab: Int) {
@@ -439,6 +484,21 @@ class MainViewModel(
         playSong(_playlist.value[index])
     }
 
+    /**
+     * 「我的下载」页播放：不清空现有队列。
+     * 已在队列中 → 直接切到对应索引；不在 → 追加到队尾后从该位置播放。
+     */
+    fun playDownloadedSong(song: Song) {
+        val existing = _playlist.value.indexOfFirst { it.id == song.id }
+        if (existing >= 0) {
+            playSongAt(existing)
+            return
+        }
+        val updated = _playlist.value + song
+        _playlist.value = updated
+        playSongAt(updated.lastIndex)
+    }
+
     fun playSong(song: Song) {
         // 注意：歌词协程的 cancel 由 reloadLyricsForCurrentSong 内部处理，避免重复
         // 同步快照：playSong 启动时的完整播放上下文，防止后续调用覆盖 _playlist.value 后
@@ -476,7 +536,10 @@ class MainViewModel(
             val urlMapDeferred = viewModelScope.async(Dispatchers.IO) {
                 snapshotPlaylist.map { s ->
                     async {
-                        val url: String = songCache.get(s)?.playUrl
+                        // 【1.0.39】已下载的歌曲优先读本地音频，不走网络
+                        val local = downloadManager.localAudioUri(s.id)
+                        val url: String = local
+                            ?: songCache.get(s)?.playUrl
                             ?: apiService.getPlayUrl(s.musicRid).url.orEmpty()
                         s.id to url
                     }
@@ -484,6 +547,9 @@ class MainViewModel(
             }
             // 封面增强优先
             val enhancedSong = withContext(Dispatchers.IO) {
+                // 【1.0.39】已下载的歌曲直接用本地封面
+                val localCover = downloadManager.localCoverUri(snapshotSong.id)
+                if (localCover != null) return@withContext snapshotSong.copy(pic = localCover)
                 if (snapshotSong.artist.isNotBlank() && snapshotSong.name.isNotBlank()) {
                     val itunesPic = apiService.getCoverFromItunes(snapshotSong.artist, snapshotSong.name)
                     if (itunesPic.isNotBlank()) return@withContext snapshotSong.copy(pic = itunesPic)
@@ -501,7 +567,8 @@ class MainViewModel(
                 updatedList[idxInSnapshot] = enhancedSong
             }
             _playlist.value = updatedList
-            repository.addToHistory(enhancedSong)
+            // 历史里存原始网络封面：本地 file:// 封面在删除下载后会永久损坏且不回退网络
+            repository.addToHistory(enhancedSong.copy(pic = snapshotSong.pic))
             refreshHistory()
 
             // 等所有 URL 预取完毕，再设置播放列表（所有 MediaItem 都有真实 URL）
@@ -722,12 +789,17 @@ class MainViewModel(
         _showPlaylistPicker.value = false
     }
 
-    fun addCurrentSongToPlaylist(playlistId: String) {
+    /**
+     * 【1.0.39】播放页「加入歌单」弹窗点击：已有对勾 → 取消勾选并从该歌单移除；
+     * 没有对勾 → 加入。同一个入口做 toggle。
+     * 读-改-写全部在 repository 的单个 dataStore.edit 内完成（原子），连续勾选不丢更新。
+     */
+    fun toggleSongInPlaylist(playlistId: String) {
         val song = _playlistPickerSong.value ?: return
         viewModelScope.launch {
-            repository.addSongToPlaylist(playlistId, song)
+            repository.toggleSongInPlaylist(playlistId, song)
             refreshMineData()
-            closePlaylistPicker()
+            // 不关闭弹窗：让 user 能连续勾选/取消多个歌单，看得到对勾实时变化
         }
     }
 

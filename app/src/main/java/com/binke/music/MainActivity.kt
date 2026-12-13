@@ -81,6 +81,7 @@ import com.binke.music.ui.components.BottomNav
 import com.binke.music.ui.components.CompactDialog
 import com.binke.music.ui.components.TopBar
 import com.binke.music.ui.screens.HomeScreen
+import com.binke.music.ui.screens.DownloadsScreen
 import com.binke.music.ui.screens.MineScreen
 import com.binke.music.ui.screens.MusicScreen
 import com.binke.music.ui.screens.SearchScreen
@@ -202,6 +203,16 @@ fun MainScreen(viewModel: MainViewModel) {
     val showPlaylistPicker by viewModel.showPlaylistPicker.collectAsState()
     val playlistPickerSong by viewModel.playlistPickerSong.collectAsState()
 
+    val downloads by viewModel.downloads.collectAsState()
+    // 下载状态必须走 Compose State：LazyColumn item 才会因下载进度变化而重组
+    val downloadMap = remember(downloads) { downloads.associateBy { it.song.id } }
+    val showDownloads by viewModel.showDownloads.collectAsState()
+
+    // 「我的下载」页拦截返回键：关闭下载页而不是退出 App
+    BackHandler(enabled = showDownloads) {
+        viewModel.closeDownloads()
+    }
+
     val playbackError by viewModel.playbackError.collectAsState()
     val playbackDebugParams by viewModel.playbackDebugParams.collectAsState()
 
@@ -316,6 +327,15 @@ fun MainScreen(viewModel: MainViewModel) {
                     }
             ) {
                 when {
+                    showDownloads -> DownloadsScreen(
+                        downloads = downloads,
+                        onBack = { viewModel.closeDownloads() },
+                        onPlaySong = { viewModel.playDownloadedSong(it) },
+                        onCancel = { viewModel.cancelDownload(it) },
+                        onDelete = { viewModel.deleteDownload(it) },
+                        onRetry = { viewModel.startDownload(it) }
+                    )
+
                     currentPage == Page.HOME -> HomeScreen(
                         recommendPlaylists = recommendPlaylists,
                         bangPlaylists = bangPlaylists,
@@ -324,7 +344,10 @@ fun MainScreen(viewModel: MainViewModel) {
                         searchQuery = if (isPortrait) searchQuery else "",
                         searchResults = if (isPortrait) searchResults else emptyList(),
                         isSearching = if (isPortrait) isSearching else false,
-                        onSongClick = { viewModel.playSong(it) }
+                        onSongClick = { viewModel.playSong(it) },
+                        downloadMap = downloadMap,
+                        onDownload = { viewModel.startDownload(it) },
+                        onCancelDownload = { viewModel.cancelDownload(it) }
                     )
 
                     currentPage == Page.MUSIC -> MusicScreen(
@@ -357,7 +380,13 @@ fun MainScreen(viewModel: MainViewModel) {
                         onPlayCustomPlaylist = { viewModel.playCustomPlaylist(it) },
                         onCreatePlaylist = { viewModel.createPlaylist(it) },
                         onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                        onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) }
+                        onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                        downloadCount = downloads.count { it.state == com.binke.music.download.DownloadState.DONE },
+                        activeDownloadCount = downloads.count {
+                            it.state == com.binke.music.download.DownloadState.DOWNLOADING ||
+                                it.state == com.binke.music.download.DownloadState.QUEUED
+                        },
+                        onOpenDownloads = { viewModel.openDownloads() }
                     )
 
                     currentPage == Page.SEARCH -> SearchScreen(
@@ -369,7 +398,10 @@ fun MainScreen(viewModel: MainViewModel) {
                         onQueryChange = { viewModel.updateSearchQuery(it) },
                         onSearch = { viewModel.search(it) },
                         onSongClick = { viewModel.playSong(it) },
-                        onBack = { viewModel.navigateTo(Page.HOME) }
+                        onBack = { viewModel.navigateTo(Page.HOME) },
+                        downloadMap = downloadMap,
+                        onDownload = { viewModel.startDownload(it) },
+                        onCancelDownload = { viewModel.cancelDownload(it) }
                     )
 
                     currentPage == Page.PLAYLIST_DETAIL -> Unit
@@ -393,7 +425,10 @@ fun MainScreen(viewModel: MainViewModel) {
                 isVisible = showPlaylistDrawer,
                 onDismiss = { viewModel.closePlaylistDrawer() },
                 onPlayAll = { drawerPlaylist?.let { viewModel.playPlaylist(it) } },
-                onSongClick = { index -> drawerPlaylist?.let { viewModel.playPlaylist(it, index) } }
+                onSongClick = { index -> drawerPlaylist?.let { viewModel.playPlaylist(it, index) } },
+                downloadMap = downloadMap,
+                onDownload = { viewModel.startDownload(it) },
+                onCancelDownload = { viewModel.cancelDownload(it) }
             )
         }
 
@@ -403,7 +438,10 @@ fun MainScreen(viewModel: MainViewModel) {
                 currentIndex = currentIndex,
                 onDismiss = { viewModel.closeQueueSheet() },
                 onPlaySong = { viewModel.playSongAt(it) },
-                onRemoveSong = { viewModel.removeSongFromQueue(it) }
+                onRemoveSong = { viewModel.removeSongFromQueue(it) },
+                downloadMap = downloadMap,
+                onDownload = { viewModel.startDownload(it) },
+                onCancelDownload = { viewModel.cancelDownload(it) }
             )
         }
 
@@ -413,7 +451,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 songId = playlistPickerSong?.id.orEmpty(),
                 playlists = customPlaylists,
                 onDismiss = { viewModel.closePlaylistPicker() },
-                onSelect = { viewModel.addCurrentSongToPlaylist(it) },
+                onSelect = { viewModel.toggleSongInPlaylist(it) },
             )
         }
 
@@ -463,7 +501,10 @@ private fun QueueDialog(
     currentIndex: Int,
     onDismiss: () -> Unit,
     onPlaySong: (Int) -> Unit,
-    onRemoveSong: (Int) -> Unit
+    onRemoveSong: (Int) -> Unit,
+    downloadMap: Map<String, com.binke.music.download.DownloadEntry> = emptyMap(),
+    onDownload: (Song) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {}
 ) {
     val cfg = LocalConfiguration.current
     val sx = cfg.screenWidthDp / BASE_WIDTH_DP
@@ -527,7 +568,17 @@ private fun QueueDialog(
                                 Spacer(modifier = Modifier.height(2.ydp(sy)))
                                 Text(song.artist, color = Color(0xFF8E8E93), fontSize = (26 * su).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            com.binke.music.ui.components.DownloadButton(
+                                entry = downloadMap[song.id],
+                                su = su,
+                                sizeDp = 52f,
+                                tint = Color(0xFF8E8E93),
+                                onDownload = { onDownload(song) },
+                                onCancel = { onCancelDownload(song.id) }
+                            )
+                            Spacer(modifier = Modifier.width(8.xdp(sx)))
                             Text(song.durationText, color = Color(0xFF8E8E93), fontSize = (26 * su).sp)
+                            Spacer(modifier = Modifier.width(8.xdp(sx)))
                             IconButton(
                                 onClick = { onRemoveSong(index) },
                                 modifier = Modifier.size(52.sdp(su))
@@ -572,6 +623,11 @@ private fun AddToPlaylistDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.ydp(sy))) {
             Text("《$songName》", fontSize = (28 * su).sp, color = Color(0xFFBDBDBD))
+            Text(
+                "点击歌单加入；已有 ✓ 的再次点击即取消勾选并从该歌单移除",
+                fontSize = (24 * su).sp,
+                color = Color(0xFF8E8E93)
+            )
             playlists.forEach { playlist ->
                 val isInPlaylist = playlist.musicList.any { it.id == songId }
                 Button(

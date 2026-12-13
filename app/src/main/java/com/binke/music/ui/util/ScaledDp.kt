@@ -21,6 +21,11 @@ internal fun Int.xdp(sx: Float): Dp = (this * sx).dp
 internal fun Int.ydp(sy: Float): Dp = (this * sy).dp
 internal fun Int.sdp(su: Float): Dp = (this * su).dp
 
+// Float 重载：下载按钮等需要按基准值乘缩放的场景
+internal fun Float.xdp(sx: Float): Dp = (this * sx).dp
+internal fun Float.ydp(sy: Float): Dp = (this * sy).dp
+internal fun Float.sdp(su: Float): Dp = (this * su).dp
+
 @Immutable
 data class ScaledUnits(
     val sx: Float,

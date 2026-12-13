@@ -102,6 +102,10 @@ class MusicRepository(private val context: Context) {
     // 自定义歌单
     suspend fun getCustomPlaylists(): List<Playlist> {
         val json = context.dataStore.data.map { it[customPlaylistsKey] ?: "[]" }.first()
+        return parsePlaylists(json)
+    }
+
+    private fun parsePlaylists(json: String): List<Playlist> {
         return try {
             val arr = JSONArray(json)
             (0 until arr.length()).map { i ->
@@ -121,6 +125,32 @@ class MusicRepository(private val context: Context) {
         } catch (e: Exception) {
             emptyList()
         }
+    }
+
+    /**
+     * 原子 toggle：读-改-写全部在同一个 dataStore.edit 块内完成，
+     * 连续勾选多个歌单不会互相覆盖。
+     * @return true 表示已加入，false 表示已移除（歌单不存在时返回 false）
+     */
+    suspend fun toggleSongInPlaylist(playlistId: String, song: Song): Boolean {
+        var added = false
+        context.dataStore.edit { prefs ->
+            val current = parsePlaylists(prefs[customPlaylistsKey] ?: "[]").toMutableList()
+            val index = current.indexOfFirst { it.id == playlistId }
+            if (index >= 0) {
+                val songs = current[index].musicList.toMutableList()
+                val exists = songs.any { it.id == song.id }
+                if (exists) {
+                    songs.removeAll { it.id == song.id }
+                } else {
+                    songs.add(0, song)
+                }
+                added = !exists
+                current[index] = current[index].copy(musicList = songs, total = songs.size)
+                prefs[customPlaylistsKey] = serializePlaylists(current)
+            }
+        }
+        return added
     }
 
     suspend fun createPlaylist(name: String) {

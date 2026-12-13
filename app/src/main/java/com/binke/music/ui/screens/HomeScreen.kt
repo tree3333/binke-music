@@ -44,6 +44,8 @@ import coil.compose.AsyncImage
 import com.binke.music.R
 import com.binke.music.data.model.Playlist
 import com.binke.music.data.model.Song
+import com.binke.music.download.DownloadEntry
+import com.binke.music.ui.components.DownloadButton
 import com.binke.music.ui.util.BASE_HEIGHT_DP
 import com.binke.music.ui.util.BASE_WIDTH_DP
 import com.binke.music.ui.util.sdp
@@ -61,7 +63,10 @@ fun HomeScreen(
     searchQuery: String = "",
     searchResults: List<Song> = emptyList(),
     isSearching: Boolean = false,
-    onSongClick: (Song) -> Unit = {}
+    onSongClick: (Song) -> Unit = {},
+    downloadMap: Map<String, DownloadEntry> = emptyMap(),
+    onDownload: (Song) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {}
 ) {
     val cfg = LocalConfiguration.current
     val sx = cfg.screenWidthDp / BASE_WIDTH_DP
@@ -95,7 +100,14 @@ fun HomeScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.ydp(sy))) {
                             searchResults.forEach { song ->
-                                SearchResultItemHome(song = song, onClick = { onSongClick(song) }, sx = sx, sy = sy, su = su)
+                                SearchResultItemHome(
+                                    song = song,
+                                    onClick = { onSongClick(song) },
+                                    sx = sx, sy = sy, su = su,
+                                    downloadEntry = downloadMap[song.id],
+                                    onDownload = { onDownload(song) },
+                                    onCancelDownload = { onCancelDownload(song.id) }
+                                )
                             }
                             Text(
                                 text = "共 ${searchResults.size} 条结果",
@@ -214,7 +226,16 @@ private fun PlaylistCard(
 }
 
 @Composable
-private fun SearchResultItemHome(song: Song, onClick: () -> Unit, sx: Float, sy: Float, su: Float) {
+private fun SearchResultItemHome(
+    song: Song,
+    onClick: () -> Unit,
+    sx: Float,
+    sy: Float,
+    su: Float,
+    downloadEntry: DownloadEntry? = null,
+    onDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {}
+) {
     val coverSize = 120.sdp(su)
 
     Row(
@@ -268,6 +289,15 @@ private fun SearchResultItemHome(song: Song, onClick: () -> Unit, sx: Float, sy:
                 text = song.durationText,
                 color = Color(0xFFBDBDBD),
                 fontSize = (28 * su).sp
+            )
+            Spacer(modifier = Modifier.height(6.ydp(sy)))
+            DownloadButton(
+                entry = downloadEntry,
+                su = su,
+                sizeDp = 56f,
+                tint = Color(0xFFBDBDBD),
+                onDownload = onDownload,
+                onCancel = onCancelDownload
             )
         }
     }

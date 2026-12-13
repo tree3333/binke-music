@@ -3,6 +3,7 @@ package com.binke.music.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MusicNote
@@ -75,7 +77,10 @@ fun MineScreen(
     onPlayCustomPlaylist: (Playlist) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
-    onRenamePlaylist: (String, String) -> Unit
+    onRenamePlaylist: (String, String) -> Unit,
+    downloadCount: Int = 0,
+    activeDownloadCount: Int = 0,
+    onOpenDownloads: () -> Unit = {}
 ) {
     val cfg = LocalConfiguration.current
     val sx = cfg.screenWidthDp / BASE_WIDTH_DP
@@ -113,6 +118,16 @@ fun MineScreen(
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     BannerCarousel(sx = sx, sy = sy, su = su)
                 }
+            }
+
+            // 我的下载入口（占满整行）
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                DownloadsEntryTile(
+                    downloadCount = downloadCount,
+                    activeDownloadCount = activeDownloadCount,
+                    onClick = onOpenDownloads,
+                    sx = sx, sy = sy, su = su
+                )
             }
 
             items(tiles) { playlist ->
@@ -338,6 +353,56 @@ private fun PlaylistTile(
             ) {
                 Icon(Icons.Filled.Close, contentDescription = "删除", tint = Color.White, modifier = Modifier.size(36.sdp(su)))
             }
+        }
+    }
+}
+
+/**
+ * 「我的下载」入口卡片（占满整行）。
+ * 显示已下载数量；有任务在跑时额外显示"正在下载 N 首"。
+ */
+@Composable
+private fun DownloadsEntryTile(
+    downloadCount: Int,
+    activeDownloadCount: Int,
+    onClick: () -> Unit,
+    sx: Float,
+    sy: Float,
+    su: Float
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.sdp(su)))
+            .background(Color(0xFF1B1B1F))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.xdp(sx), vertical = 18.ydp(sy)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Download,
+            contentDescription = "我的下载",
+            tint = Color(0xFF7B6DFF),
+            modifier = Modifier.size(72.sdp(su))
+        )
+        Spacer(modifier = Modifier.width(16.xdp(sx)))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "我的下载",
+                color = Color.White,
+                fontSize = (36 * su).sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.ydp(sy)))
+            Text(
+                text = if (activeDownloadCount > 0) {
+                    "正在下载 $activeDownloadCount 首 · 已下载 $downloadCount 首"
+                } else {
+                    "已下载 $downloadCount 首"
+                },
+                color = if (activeDownloadCount > 0) Color(0xFF7B6DFF) else Color(0xFF8E8E93),
+                fontSize = (26 * su).sp
+            )
         }
     }
 }

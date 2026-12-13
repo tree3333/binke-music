@@ -51,7 +51,9 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.binke.music.data.model.Playlist
 import com.binke.music.data.model.Song
+import com.binke.music.download.DownloadEntry
 import com.binke.music.player.SongCache
+import com.binke.music.ui.components.DownloadButton
 import com.binke.music.ui.util.BASE_HEIGHT_DP
 import com.binke.music.ui.util.BASE_WIDTH_DP
 import com.binke.music.ui.util.sdp
@@ -66,7 +68,10 @@ fun PlaylistDrawer(
     isVisible: Boolean,
     onDismiss: () -> Unit,
     onPlayAll: () -> Unit,
-    onSongClick: (Int) -> Unit
+    onSongClick: (Int) -> Unit,
+    downloadMap: Map<String, DownloadEntry> = emptyMap(),
+    onDownload: (Song) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {}
 ) {
     if (!isVisible || playlist == null) return
 
@@ -119,7 +124,10 @@ fun PlaylistDrawer(
                         songs = songs,
                         onPlayAll = onPlayAll,
                         onSongClick = onSongClick,
-                        sx = sx, sy = sy, su = su
+                        sx = sx, sy = sy, su = su,
+                        downloadMap = downloadMap,
+                        onDownload = onDownload,
+                        onCancelDownload = onCancelDownload
                     )
                 }
             }
@@ -159,7 +167,10 @@ fun PlaylistDrawer(
                         songs = songs,
                         onPlayAll = onPlayAll,
                         onSongClick = onSongClick,
-                        sx = sx, sy = sy, su = su
+                        sx = sx, sy = sy, su = su,
+                        downloadMap = downloadMap,
+                        onDownload = onDownload,
+                        onCancelDownload = onCancelDownload
                     )
                 }
             }
@@ -173,7 +184,10 @@ private fun PlaylistDrawerContent(
     songs: List<Song>,
     onPlayAll: () -> Unit,
     onSongClick: (Int) -> Unit,
-    sx: Float, sy: Float, su: Float
+    sx: Float, sy: Float, su: Float,
+    downloadMap: Map<String, DownloadEntry> = emptyMap(),
+    onDownload: (Song) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {}
 ) {
     // Banner 放大 1.5 倍（160 → 240）
     val bannerSize = (160 * 1.5f).toInt().sdp(su)
@@ -251,14 +265,28 @@ private fun PlaylistDrawerContent(
             verticalArrangement = Arrangement.spacedBy(10.ydp(sy))
         ) {
             itemsIndexed(songs) { index, song ->
-                SongListItem(song = song, onClick = { onSongClick(index) }, sx = sx, sy = sy, su = su)
+                SongListItem(
+                    song = song,
+                    onClick = { onSongClick(index) },
+                    sx = sx, sy = sy, su = su,
+                    downloadEntry = downloadMap[song.id],
+                    onDownload = { onDownload(song) },
+                    onCancelDownload = { onCancelDownload(song.id) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SongListItem(song: Song, onClick: () -> Unit, sx: Float, sy: Float, su: Float) {
+private fun SongListItem(
+    song: Song,
+    onClick: () -> Unit,
+    sx: Float, sy: Float, su: Float,
+    downloadEntry: DownloadEntry? = null,
+    onDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {}
+) {
     val coverSize = 120.sdp(su)
 
     Row(
@@ -307,6 +335,15 @@ private fun SongListItem(song: Song, onClick: () -> Unit, sx: Float, sy: Float, 
             )
         }
 
+        DownloadButton(
+            entry = downloadEntry,
+            su = su,
+            sizeDp = 56f,
+            tint = Color(0xFFBDBDBD),
+            onDownload = onDownload,
+            onCancel = onCancelDownload
+        )
+        Spacer(modifier = Modifier.width(10.xdp(sx)))
         Text(
             text = song.durationText,
             color = Color(0xFFBDBDBD),
