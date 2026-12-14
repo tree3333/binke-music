@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.binke.music"
+    namespace = "com.shanmusic"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.binke.music"
+        applicationId = "com.shanmusic"
         minSdk = 26
         targetSdk = 34
         versionCode = 39

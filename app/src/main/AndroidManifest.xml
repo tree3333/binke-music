@@ -7,13 +7,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
-        android:name=".BinkeMusicApp"
+        android:name=".ShanMusicApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="彬可音乐"
+        android:label="姗姗音乐"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.BinkeMusic"
+        android:theme="@style/Theme.ShanMusic"
         android:usesCleartextTraffic="true"
         android:largeHeap="true"
         android:appCategory="audio">
@@ -23,7 +23,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.BinkeMusic">
+            android:theme="@style/Theme.ShanMusic">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
