@@ -66,6 +66,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import com.binke.music.data.model.Page
 import com.binke.music.data.model.Playlist
 import com.binke.music.data.model.Song
@@ -112,6 +114,19 @@ class MainActivity : ComponentActivity(), MediaControllerCallback {
         }
 
         viewModel.loadHomeData()
+
+        // 启动时优先播放历史，历史为空才播推荐
+        viewModel.viewModelScope.launch {
+            // 等历史数据加载完成（refreshMineData 是异步的，最多等 2 秒）
+            var waited = 0L
+            while (viewModel.history.value.isEmpty() && waited < 2000) {
+                kotlinx.coroutines.delay(100)
+                waited += 100
+            }
+            if (viewModel.history.value.isNotEmpty()) {
+                viewModel.playHistory()
+            }
+        }
     }
 
     override fun onDestroy() {

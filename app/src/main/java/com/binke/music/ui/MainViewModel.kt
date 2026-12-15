@@ -339,7 +339,8 @@ class MainViewModel(
                     apiService.getBangMenu().take(20)
                 }
                 val firstPlaylist = _recommendPlaylists.value.firstOrNull() ?: _bangPlaylists.value.firstOrNull()
-                if (_currentSong.value == null && firstPlaylist != null) {
+                // 只有历史为空时才自动播放推荐（历史播放由 MainActivity 启动逻辑处理）
+                if (_currentSong.value == null && _history.value.isEmpty() && firstPlaylist != null) {
                     playPlaylist(firstPlaylist)
                 }
             } finally {
